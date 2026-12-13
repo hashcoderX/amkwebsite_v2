@@ -1,0 +1,224 @@
+/*
+ * Scroll-driven video section.
+ * The section is (scrollLength + 1) screens tall; .sticky stays pinned for scrollLength screens.
+ * --sv-progress (0–1) is written by ScrollVideo on every animation frame that the scroll moves.
+ * Each video has its own .stage, placed by the -l (landscape) / -p (portrait) variables set
+ * inline on it.
+ */
+
+.section {
+  --sv-length: var(--sv-length-l);
+
+  position: relative;
+  height: calc((var(--sv-length) + 1) * 100vh);
+  height: calc((var(--sv-length) + 1) * 100lvh);
+  background: var(--sv-backdrop);
+}
+
+@media (orientation: portrait) {
+  .section {
+    --sv-length: var(--sv-length-p);
+  }
+}
+
+.sticky {
+  position: sticky;
+  top: 0;
+  /* lvh: does not resize when mobile browser bars show or hide, so the video never jumps. */
+  height: 100vh;
+  height: 100lvh;
+  overflow: hidden;
+  background: var(--sv-backdrop);
+}
+
+/* Area one video is fitted into (the `inset` placement option). */
+.stage {
+  /* Values for the current orientation. */
+  --sv-x: var(--sv-x-l);
+  --sv-y: var(--sv-y-l);
+  --sv-scale: var(--sv-scale-l);
+  --sv-inset: var(--sv-inset-l);
+  --sv-max-w: var(--sv-max-w-l, 100000px);
+
+  position: absolute;
+  inset: var(--sv-inset);
+  container-type: size;
+}
+
+@media (orientation: portrait) {
+  .stage {
+    --sv-x: var(--sv-x-p);
+    --sv-y: var(--sv-y-p);
+    --sv-scale: var(--sv-scale-p);
+    --sv-inset: var(--sv-inset-p);
+    --sv-max-w: var(--sv-max-w-p, 100000px);
+  }
+}
+
+/* The frame always has the video's own aspect ratio, so the bottles are never stretched. */
+.frame {
+  --sv-fit-w: min(100cqw, 100cqh * var(--sv-ar)); /* contain */
+  --sv-w: min(calc(var(--sv-fit-w) * var(--sv-scale)), var(--sv-max-w));
+
+  position: absolute;
+  width: var(--sv-w);
+  aspect-ratio: var(--sv-ar);
+  left: calc((100cqw - var(--sv-w)) * var(--sv-x));
+  top: calc((100cqh - var(--sv-w) / var(--sv-ar)) * var(--sv-y));
+
+  /* Mouse parallax: drift towards the cursor and tilt, with the side nearest it dipping away.
+     --sv-mx / --sv-my run from -1 to 1 and are eased in JavaScript; --sv-depth scales it
+     per video. */
+  transform: perspective(1400px)
+    translate3d(
+      calc(var(--sv-mx) * var(--sv-p-shift) * var(--sv-depth)),
+      calc(var(--sv-my) * var(--sv-p-shift) * var(--sv-depth)),
+      0
+    )
+    rotateY(calc(var(--sv-mx) * var(--sv-p-tilt) * var(--sv-depth)))
+    rotateX(calc(var(--sv-my) * -1 * var(--sv-p-tilt) * var(--sv-depth)));
+  will-change: transform;
+
+  /* Feather the frame's edges into the page background. */
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent,
+      #000 var(--sv-feather),
+      #000 calc(100% - var(--sv-feather)),
+      transparent
+    ),
+    linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--sv-feather),
+      #000 calc(100% - var(--sv-feather)),
+      transparent
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent,
+      #000 var(--sv-feather),
+      #000 calc(100% - var(--sv-feather)),
+      transparent
+    ),
+    linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--sv-feather),
+      #000 calc(100% - var(--sv-feather)),
+      transparent
+    );
+  mask-composite: intersect;
+}
+
+/* Card: rounded corners and a soft shadow instead of edges faded into the page, for videos
+   whose own background does not match the page. Cards sit above feathered videos. */
+.stage[data-card] {
+  z-index: 1;
+}
+
+.frame[data-card] {
+  -webkit-mask-image: none;
+  mask-image: none;
+  overflow: hidden;
+  border-radius: clamp(0.75rem, calc(var(--sv-w) * 0.05), 1.75rem);
+  background: #b4b5b2;
+  box-shadow:
+    0 0 0 1px rgb(42 24 16 / 0.06),
+    0 2.5rem 4rem -1.75rem rgb(42 24 16 / 0.45),
+    0 1rem 1.5rem -1rem rgb(42 24 16 / 0.25);
+}
+
+@media (orientation: landscape) {
+  .stage[data-fit-landscape="cover"] .frame {
+    --sv-fit-w: max(100cqw, 100cqh * var(--sv-ar));
+  }
+}
+
+@media (orientation: portrait) {
+  .stage[data-fit-portrait="cover"] .frame {
+    --sv-fit-w: max(100cqw, 100cqh * var(--sv-ar));
+  }
+}
+
+.poster,
+.video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.video {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+  /* Own compositing layer: frame changes do not repaint the rest of the page. */
+  transform: translateZ(0);
+}
+
+.frame[data-ready] .video {
+  opacity: 1;
+}
+
+.frame[data-failed] .video {
+  display: none;
+}
+
+/* Overlay layer. svh keeps text clear of mobile browser bars. */
+.overlay {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: 100vh;
+  height: 100svh;
+  pointer-events: none;
+  /* Copy drifts slightly away from the cursor, opposite the video, for depth. */
+  transform: translate3d(
+    calc(var(--sv-mx) * -1 * var(--sv-p-text)),
+    calc(var(--sv-my) * -1 * var(--sv-p-text)),
+    0
+  );
+}
+
+.beat {
+  /* Opacity: 0 outside [from, to], ramping over `fade` at each edge. */
+  --b-a: clamp(
+    0,
+    min(
+      (var(--sv-progress) - var(--b-from)) / var(--b-fade),
+      (var(--b-to) - var(--sv-progress)) / var(--b-fade)
+    ),
+    1
+  );
+  /* +1 before the beat's midpoint (rises in from below), -1 after (leaves upwards). */
+  --b-dir: clamp(-1, (var(--b-mid) - var(--sv-progress)) * 1000, 1);
+
+  position: absolute;
+  inset: 0;
+  opacity: var(--b-a);
+  transform: translate3d(0, calc((1 - var(--b-a)) * var(--b-dir) * var(--b-shift)), 0);
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+/* Only the beat's own content takes clicks, so stacked beats never block each other. */
+.beat > * {
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beat,
+  .frame,
+  .overlay {
+    transform: none;
+  }
+
+  .video {
+    transition: none;
+  }
+}

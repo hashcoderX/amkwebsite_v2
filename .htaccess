@@ -1,0 +1,5 @@
+# This is a Next.js project (source code, git history, build output, node_modules). It is
+# served by Next.js (`npm run start`), never by Apache. If this folder is ever placed under an
+# Apache document root (such as XAMPP's htdocs), deny Apache access to all of it.
+# See SECURITY.md.
+Require all denied

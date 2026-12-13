@@ -1,0 +1,691 @@
+/*
+ * Product tour: the rice pouches, then the spice pouches. The section is (--len + 1) screens
+ * tall and .sticky stays pinned meanwhile. ProductTour writes:
+ *   --s      slide position, 0 … n−1 across both collections (fractions during a hand-over)
+ *   --tone   the background tint for --s, as "r g b"
+ *   --c1     how far the spice scene has opened over the rice field, 0 … 1
+ *   --mx/my  eased mouse position, −1 … 1
+ * Each slide has --i (its index), so --d = --s − --i runs from −1 (next up) through 0 (on
+ * screen) to 1 (just left). Layers move by different amounts of --d for depth:
+ * background < headline < description < pouch.
+ */
+
+.section {
+  --s: 0;
+  --mx: 0;
+  --my: 0;
+  --ink: #2a1810;
+  --header: 4rem;
+
+  position: relative;
+  height: calc((var(--len) + 1) * 100vh);
+  height: calc((var(--len) + 1) * 100lvh);
+  background: #f3ead2;
+}
+
+/* Where each collection's first product is held, for #rice and #spices links. */
+.anchor {
+  position: absolute;
+  left: 0;
+  top: calc(var(--at) * 100vh);
+  top: calc(var(--at) * 100lvh);
+}
+
+.sticky {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100lvh;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* ---------- background: the scenes, tint and readability veil ---------- */
+
+.background {
+  position: absolute;
+  inset: -3% -5%;
+  container-type: size;
+  /* Top colour of the rice field's sky, for screens taller than the artwork (portrait). */
+  background: #faf5e7;
+  /* Slowest layer: pans a few percent across the whole tour, and a little with the mouse. */
+  transform: translate3d(
+    calc(var(--s) / (var(--n) - 1) * -3.5% + var(--mx) * -8px),
+    calc(var(--my) * -6px),
+    0
+  );
+  will-change: transform;
+}
+
+/* One layer per collection; each later one opens over the one before. */
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* Eases forward as the next collection opens over it; settles in as it opens itself. */
+  transform: scale(calc(1 + var(--next-c) * 0.08 + (1 - var(--c)) * 0.1));
+  will-change: transform;
+}
+
+/* Opens in a circle from behind the pouch; the circle speeds up as it grows. Once fully
+   open (data-open) the clip is dropped, so the browser has no clip to keep redrawing. */
+.layer[data-reveal]:not([data-open]) {
+  clip-path: circle(calc(var(--c) * var(--c) * 160vmax) at 70% 55%);
+}
+
+.layer[data-open] .wave {
+  display: none;
+}
+
+/* A fully covered or unopened scene is skipped, and its animations stop. */
+.layer[data-hidden] {
+  visibility: hidden;
+}
+
+.layer[data-hidden] *,
+.section:not([data-playing]) .layer * {
+  animation-play-state: paused;
+}
+
+/* Soft band of light just inside the opening circle's edge. */
+.wave {
+  position: absolute;
+  left: 70%;
+  top: 55%;
+  width: 40vmax;
+  height: 40vmax;
+  margin: -20vmax 0 0 -20vmax;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    transparent 84%,
+    rgb(255 240 210 / 0.75) 95%,
+    transparent 100%
+  );
+  /* 40vmax × 8 = twice the circle's 160vmax radius, so it rides on the edge. */
+  transform: scale(calc(var(--c) * var(--c) * 8));
+  opacity: clamp(0, calc(var(--c) * (1 - var(--c)) * 5), 1);
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+/* ---------- the rice field (layers of amk-rice-animated-background.svg) ---------- */
+
+/* 1600 × 900 artwork covering the background, bottom-aligned; --u is one artwork unit. */
+.scene {
+  --u: calc(100cqw / var(--view-w));
+
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: max(100cqw, 100cqh * 16 / 9);
+  aspect-ratio: 16 / 9;
+  transform: translateX(-50%);
+  container-type: size;
+  overflow: hidden;
+}
+
+.sun,
+.hills,
+.plant,
+.grainPath,
+.grain {
+  position: absolute;
+}
+
+.sun {
+  border-radius: 50%;
+  animation: tour-sun linear infinite;
+}
+
+.hills {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.plant {
+  max-width: none;
+  animation: tour-sway linear infinite;
+}
+
+.grainPath {
+  width: 0;
+  height: 0;
+  animation: tour-drift linear infinite;
+}
+
+.grain {
+  border-radius: 50%;
+}
+
+/* ---------- the spice scene (layers of amk-spices-background.svg) ---------- */
+
+/* Covers the background; spices are placed by share of the box, sized in artwork units. */
+.spiceScene {
+  --u: max(100cqw / 1600, 100cqh / 900);
+
+  position: absolute;
+  inset: 0;
+  /* The original's radial glow over the whole picture (SVG bounding-box units). */
+  background: radial-gradient(50% 50% at 50% 50%, var(--glow-stops));
+}
+
+.spiceLight,
+.spiceRings,
+.spiceFloat,
+.spice {
+  position: absolute;
+}
+
+.spiceLight {
+  border-radius: 50%;
+}
+
+.spiceRings {
+  max-width: none;
+  transform: translate(-50%, -50%);
+}
+
+.spiceFloat {
+  width: 0;
+  height: 0;
+  animation: tour-drift linear infinite;
+}
+
+.spice {
+  max-width: none;
+}
+
+/* Same keyframes as the original SMIL animations (linear, values a;b;a). */
+@keyframes tour-sun {
+  0%,
+  100% {
+    opacity: var(--from);
+  }
+  50% {
+    opacity: var(--to);
+  }
+}
+
+@keyframes tour-sway {
+  0%,
+  100% {
+    transform: rotate(calc(var(--sway) * -1deg));
+  }
+  50% {
+    transform: rotate(calc(var(--sway) * 1deg));
+  }
+}
+
+@keyframes tour-drift {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(var(--dx), var(--dy));
+  }
+}
+
+/* The product's colour, multiplied over the scene: light tones keep it bright and natural. */
+.tone {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(70% 60% at 68% 45%, rgb(255 255 255 / 0.55), transparent 70%),
+    rgb(var(--tone));
+  mix-blend-mode: multiply;
+  opacity: 0.85;
+}
+
+/* Soft light behind the copy so text stays crisp over the scene. */
+.veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgb(255 251 240 / 0.62) 0%,
+    rgb(255 251 240 / 0.32) 38%,
+    transparent 58%
+  );
+}
+
+/* ---------- layout frame (same width as the rest of the page) ---------- */
+
+.frame {
+  position: absolute;
+  inset: var(--header) 0 0;
+  margin: 0 auto;
+  max-width: 72rem;
+  padding: 0 1.5rem;
+}
+
+.chapter {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Collection heading; the next one takes over midway through the hand-over. */
+.head {
+  position: absolute;
+  top: clamp(1rem, 4svh, 2.5rem);
+  left: 1.5rem;
+  right: 1.5rem;
+  z-index: 2;
+  opacity: 0;
+  transform: translate3d(0, 0.75rem, 0);
+  transition:
+    opacity 0.5s ease,
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.head[data-active] {
+  opacity: 1;
+  transform: none;
+}
+
+.kicker,
+.variety {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.title {
+  margin-top: 0.4rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.05rem, 1.6vw, 1.35rem);
+  color: var(--ink);
+  opacity: 0.8;
+}
+
+.slides {
+  position: absolute;
+  inset: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.slide {
+  --d: calc(var(--s) - var(--i));
+  --ad: max(var(--d), calc(var(--d) * -1));
+
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "copy media";
+  align-items: center;
+  gap: clamp(1.5rem, 4vw, 4rem);
+  padding: 0 1.5rem;
+  pointer-events: none;
+}
+
+.slide[data-active] {
+  pointer-events: auto;
+}
+
+/* ---------- pouch ---------- */
+
+.media {
+  grid-area: media;
+  position: relative;
+  justify-self: center;
+  height: min(60svh, 34rem);
+  aspect-ratio: var(--ar);
+  /* Fastest layer: slides in from the right, holds, leaves to the left. */
+  transform: translate3d(
+      calc(var(--d) * -120% + var(--mx) * 14px),
+      calc(var(--ad) * 5% + var(--my) * 10px),
+      0
+    )
+    rotate(calc(var(--d) * -7deg))
+    scale(calc(1 - var(--ad) * 0.16));
+  opacity: clamp(0, calc(1 - var(--ad) * 1.3), 1);
+  will-change: transform, opacity;
+}
+
+.pouch {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.pouch img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 1.75rem 1.5rem rgb(70 45 15 / 0.28));
+}
+
+/* Warm light behind the pouch, in the product's tone. */
+.glow {
+  position: absolute;
+  inset: -18% -30%;
+  background: radial-gradient(
+    closest-side,
+    rgb(255 255 255 / 0.9),
+    rgb(var(--tone) / 0.6) 55%,
+    transparent
+  );
+  /* Lags the pouch slightly for depth. */
+  transform: translate3d(calc(var(--d) * 18% + var(--mx) * -6px), 0, 0);
+}
+
+/* ---------- copy ---------- */
+
+.copy {
+  grid-area: copy;
+  max-width: 30rem;
+  opacity: clamp(0, calc(1 - var(--ad) * 2.2), 1);
+  transform: translate3d(calc(var(--d) * -6% + var(--mx) * -5px), 0, 0);
+}
+
+.variety {
+  transform: translate3d(0, calc(var(--d) * -14px), 0);
+}
+
+.name {
+  margin-top: 0.75rem;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.4vw, 4rem);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-wrap: balance;
+  transform: translate3d(0, calc(var(--d) * -28px), 0);
+}
+
+.description {
+  margin-top: 1.1rem;
+  max-width: 26rem;
+  font-size: clamp(1rem, 1.3vw, 1.125rem);
+  line-height: 1.6;
+  color: rgb(42 24 16 / 0.78);
+  text-wrap: pretty;
+  transform: translate3d(0, calc(var(--d) * -48px), 0);
+}
+
+/* Small origin line, with a leaf-green dot. */
+.origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: rgb(42 24 16 / 0.7);
+  transform: translate3d(0, calc(var(--d) * -60px), 0);
+}
+
+.origin::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: #77834d;
+}
+
+.variety,
+.name,
+.description,
+.origin {
+  will-change: transform;
+}
+
+/* ---------- controls ---------- */
+
+.controls {
+  position: absolute;
+  left: 1.5rem;
+  right: 1.5rem;
+  bottom: clamp(1.25rem, 5svh, 3rem);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.counter {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  color: rgb(42 24 16 / 0.6);
+}
+
+.counter [data-counter] {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Each collection's dots share one spot; the current collection's are shown. */
+.dotGroups {
+  display: grid;
+}
+
+.dots {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(0, 0.4rem, 0);
+  transition:
+    opacity 0.4s ease,
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.4s;
+}
+
+.dots[data-active] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 0.4s ease 0.1s,
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.1s,
+    visibility 0s;
+}
+
+/* 24 px hit area around a small dot. */
+.dot {
+  position: relative;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: width 0.3s ease;
+}
+
+.dot::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: rgb(42 24 16 / 0.28);
+  transform: translate(-50%, -50%);
+  transition:
+    width 0.3s ease,
+    background-color 0.3s ease;
+}
+
+.dot:hover::after {
+  background: rgb(42 24 16 / 0.55);
+}
+
+.dot[aria-current] {
+  width: 2.25rem;
+}
+
+.dot[aria-current]::after {
+  width: 1.75rem;
+  background: var(--accent);
+}
+
+.dot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- portrait: pouch on top, copy below ---------- */
+
+@media (orientation: portrait) {
+  /* Covering a tall screen would show only the middle of the wide rice field and crop away
+     the stalks at its edges; show most of its width instead, standing on the bottom edge. */
+  .scene {
+    width: 118cqw;
+  }
+
+  /* Spices sized for a narrow screen; the glow widened so the text area stays light. */
+  .spiceScene {
+    --u: calc(100cqh / 900 * 0.6);
+
+    background: radial-gradient(85% 55% at 50% 45%, var(--glow-stops));
+  }
+
+  .layer[data-reveal]:not([data-open]) {
+    clip-path: circle(calc(var(--c) * var(--c) * 160vmax) at 50% 33%);
+  }
+
+  .wave {
+    left: 50%;
+    top: 33%;
+  }
+
+  .veil {
+    /* Clear at the very bottom so the stalks stay visible; light behind the copy above. */
+    background: linear-gradient(
+      0deg,
+      rgb(255 251 240 / 0.15) 0%,
+      rgb(255 251 240 / 0.6) 16%,
+      rgb(255 251 240 / 0.5) 40%,
+      transparent 62%
+    );
+  }
+
+  .head {
+    text-align: center;
+  }
+
+  .slide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    grid-template-areas: "media" "copy";
+    align-content: center;
+    gap: clamp(1rem, 3svh, 2rem);
+    padding: 3.5rem 1.5rem 4.5rem;
+    text-align: center;
+  }
+
+  .media {
+    height: min(38svh, 26rem);
+    transform: translate3d(
+        calc(var(--d) * -140%),
+        calc(var(--ad) * 4%),
+        0
+      )
+      rotate(calc(var(--d) * -6deg))
+      scale(calc(1 - var(--ad) * 0.14));
+  }
+
+  .copy {
+    justify-self: center;
+    transform: none;
+  }
+
+  .name {
+    font-size: clamp(1.75rem, 7.5vw, 2.75rem);
+  }
+
+  .description {
+    margin-inline: auto;
+    font-size: clamp(0.9375rem, 3.8vw, 1.0625rem);
+  }
+
+  .controls {
+    justify-content: center;
+  }
+}
+
+/* Short landscape screens (phones on their side): no section heading, smaller pouch. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .head {
+    display: none;
+  }
+
+  .media {
+    height: 72svh;
+  }
+
+  .name {
+    font-size: clamp(1.5rem, 4vw, 2.25rem);
+  }
+
+  .description {
+    margin-top: 0.6rem;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+
+  .origin {
+    margin-top: 0.6rem;
+  }
+
+  .controls {
+    bottom: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Still scenes (the original rice field hides its drifting grains too). */
+  .layer * {
+    animation: none;
+  }
+
+  .grainPath {
+    display: none;
+  }
+
+  .sun {
+    opacity: var(--to);
+  }
+
+  /* The next collection's scene fades in instead of opening; nothing slides or tilts. */
+  .layer[data-reveal],
+  .layer[data-reveal]:not([data-open]) {
+    clip-path: none;
+    opacity: var(--c);
+  }
+
+  .wave {
+    display: none;
+  }
+
+  .background,
+  .layer,
+  .media,
+  .glow,
+  .copy,
+  .variety,
+  .name,
+  .description,
+  .origin {
+    transform: none;
+  }
+
+  .head,
+  .dots,
+  .dots[data-active],
+  .dot,
+  .dot::after {
+    transition: none;
+  }
+}
